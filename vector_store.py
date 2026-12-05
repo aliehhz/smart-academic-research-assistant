@@ -18,17 +18,18 @@ def get_chroma_collection(collection_name: str = "pdf_documents"):
 
     # ایجاد اتصال محلی (داده‌ها داخل پوشه chroma_db روی سیستم ذخیره می‌شوند)
     client = chromadb.PersistentClient(
-    path=str(CHROMA_PATH),
-    settings=Settings(anonymized_telemetry=False, is_persistent=True)
+        path=str(CHROMA_PATH),
+        settings=Settings(anonymized_telemetry=False, is_persistent=True)
     )
 
-
-    # ساخت یا بازیابی مجموعه
+    # ساخت یا بازیابی مجموعه با متریک کسینوسی
     collection = client.get_or_create_collection(
         name=collection_name,
-        embedding_function=embedding_func
+        embedding_function=embedding_func,
+        metadata={"hnsw:space": "cosine"}  # <--- این خط را اضافه کن
     )
     return collection
+
 
 
 def add_chunks_to_vector_store(chunks: List[Dict[str, Any]]) -> None:
@@ -72,3 +73,4 @@ def search_documents(query: str, n_results: int = 3) -> Dict[str, Any]:
         n_results=n_results
     )
     return results
+

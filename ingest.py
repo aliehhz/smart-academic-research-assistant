@@ -1,35 +1,32 @@
-import os
-from config import SAMPLE_PDF_PATH
+from config import RAW_DIR
 from pdf_reader import extract_pages_from_pdf
 from chunker import create_chunks_from_pages
-from print_format import format_farsi
-
-# ۱. بررسی وجود فایل نمونه PDF
-if not os.path.exists(SAMPLE_PDF_PATH):
-    print(f"❌ خطا: فایل {SAMPLE_PDF_PATH} پیدا نشد!")
-else:
-    print("⏳ در حال خواندن فایل PDF...")
-    pages = extract_pages_from_pdf(str(SAMPLE_PDF_PATH))
-    print(f"✅ مرحله اول کامل شد: تعداد کل صفحات: {len(pages)}")
-
-    print("\n⏳ در حال تبدیل صفحات به چانک‌های معنایی...")
-    chunks = create_chunks_from_pages(pages)
-    print(f"✅ مرحله دوم کامل شد: تعداد کل چانک‌ها: {len(chunks)}")
-    print("-" * 50)
-
-    # نمایش اطلاعات چند چانک اول به عنوان نمونه
-    if chunks:
-        print("🔍 بررسی نمونه چانک شماره ۱:")
-        print(f"📌 شناسه چانک: {chunks[0]['chunk_id']}")
-        print(f"📄 شماره صفحه اصلی: {chunks[0]['page_number']}")
-        print(f"📏 طول کاراکتری متن چانک: {len(chunks[0]['text'])}")
-        print("📝 متن چانک:")
-        print(chunks[0]['text'][:300] + " ... [ادامه دارد]")
-        print("=" * 50)
-
-
 from vector_store import add_chunks_to_vector_store
 
-# ... بعد از بخش تولید چانک‌ها ...
-print("\n⏳ در حال تبدیل چانک‌ها به بردار و ذخیره‌سازی در ChromaDB...")
-add_chunks_to_vector_store(chunks)
+pdf_files = sorted(RAW_DIR.glob("*.pdf"))
+
+if not pdf_files:
+    print(f"❌ هیچ فایل PDF در این پوشه پیدا نشد: {RAW_DIR}")
+else:
+    all_chunks = []
+
+    for pdf_path in pdf_files:
+        print(f"\n⏳ در حال خواندن فایل PDF: {pdf_path.name}")
+        pages_data = extract_pages_from_pdf(str(pdf_path))
+        print(f"✅ تعداد صفحات: {len(pages_data)}")
+
+        print("⏳ در حال تبدیل صفحات به چانک‌های معنایی...")
+        chunks = create_chunks_from_pages(
+            pages_data,
+            source_name=pdf_path.name
+        )
+        print(f"✅ تعداد چانک‌های این فایل: {len(chunks)}")
+
+        all_chunks.extend(chunks)
+
+    print(f"\n✅ تعداد کل چانک‌های همهٔ فایل‌ها: {len(all_chunks)}")
+
+    if all_chunks:
+        print("\n⏳ در حال ذخیره‌سازی چانک‌ها در ChromaDB...")
+        add_chunks_to_vector_store(all_chunks)
+        print("✅ ذخیره‌سازی انجام شد.")
