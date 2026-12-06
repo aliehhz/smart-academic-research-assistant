@@ -49,3 +49,25 @@ def extract_pages_from_pdf(pdf_path: str, save_json: bool = True):
         print(f"💾 نسخه متنی مقاله در '{json_path}' ذخیره شد.")
 
     return extracted_documents
+
+
+# در انتهای فایل pdf_reader.py اضافه شود:
+
+def extract_title_from_first_page(first_page_text: str, fallback_filename: str) -> str:
+    """
+    استخراج عنوان مقاله از متن صفحه اول.
+    در صورت نیافتن عنوان مناسب، نام تمیز فایل به عنوان پیش‌فرض برگردانده می‌شود.
+    """
+    if not first_page_text:
+        return fallback_filename
+
+    # خطوط غیرخالی ابتدای صفحه اول را جدا می‌کنیم
+    lines = [line.strip() for line in first_page_text.split("\n") if line.strip()]
+    
+    # معمولاً عنوان مقاله در ۱ تا ۳ خط اول با طول معقول (بین ۱۵ تا ۱۵۰ کاراکتر) قرار دارد
+    for line in lines[:5]:
+        # نادیده گرفتن سربرگ‌های کنفرانس‌ها، تاریخ یا عبارات کوتاه مثل IEEE, arXiv, Vol
+        if len(line) > 15 and not any(kw in line.lower() for kw in ["arxiv", "vol.", "issue", "conference", "copyright", "issn"]):
+            return line
+
+    return fallback_filename

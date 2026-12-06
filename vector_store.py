@@ -3,7 +3,7 @@ from typing import List, Dict, Any
 import chromadb
 from chromadb.utils import embedding_functions
 from chromadb.config import Settings
-from config import CHROMA_PATH, EMBEDDING_MODEL_NAME
+from config import CHROMA_DB_DIR , EMBEDDING_MODEL_NAME
 from print_format import format_farsi
 
 
@@ -18,7 +18,7 @@ def get_chroma_collection(collection_name: str = "pdf_documents"):
 
     # ایجاد اتصال محلی (داده‌ها داخل پوشه chroma_db روی سیستم ذخیره می‌شوند)
     client = chromadb.PersistentClient(
-        path=str(CHROMA_PATH),
+        path=str(CHROMA_DB_DIR),
         settings=Settings(anonymized_telemetry=False, is_persistent=True)
     )
 
@@ -26,7 +26,7 @@ def get_chroma_collection(collection_name: str = "pdf_documents"):
     collection = client.get_or_create_collection(
         name=collection_name,
         embedding_function=embedding_func,
-        metadata={"hnsw:space": "cosine"}  # <--- این خط را اضافه کن
+        metadata={"hnsw:space": "cosine"}  
     )
     return collection
 
@@ -48,19 +48,22 @@ def add_chunks_to_vector_store(chunks: List[Dict[str, Any]]) -> None:
     {
         "page_number": chunk["page_number"],
         "source": chunk.get("source", "unknown"),
+        "paper_title": chunk.get("paper_title", "unknown"),
     }
+
     for chunk in chunks
 ]
 
 
 
     # افزودن داده‌ها به دیتابیس (کروما خودش بردارها را می‌سازد و ذخیره می‌کند)
-    collection.add(
-        ids=ids,
-        documents=documents,
-        metadatas=metadatas
+    collection.upsert(
+    ids=ids,
+    documents=documents,
+    metadatas=metadatas
     )
-    print(f"✅ تعداد {len(chunks)} چانک با موفقیت روی سیستم در پوشه {CHROMA_PATH.name} ذخیره شد.")
+
+    print(f"✅ تعداد {len(chunks)} چانک با موفقیت روی سیستم در پوشه {CHROMA_DB_DIR.name} ذخیره شد.")
 
 def search_documents(query: str, n_results: int = 3) -> Dict[str, Any]:
     """

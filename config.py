@@ -1,4 +1,3 @@
-from curses import raw
 import os
 from pathlib import Path
 from print_format import format_farsi
