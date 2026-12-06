@@ -179,7 +179,10 @@ def get_papers_overview() -> str:
 
     output = [f"📚 در سیستم مجموعاً {len(registry)} مقاله ایندکس شده است:\n"]
     for idx, paper in enumerate(registry, 1):
-        output.append(f"{idx}. {paper['title']} (فایل: {paper['filename']} - {paper['total_pages']} صفحه)")
+        output.append(
+            f"{idx}. {paper['title']}\n"
+            f"   • فایل: {paper['filename']} | تعداد صفحات: {paper['total_pages']}\n"
+        )
     
     return "\n".join(output)
 
