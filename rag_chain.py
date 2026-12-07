@@ -60,7 +60,7 @@ def _sources_from_chunks(chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
 
 def generate_rag_response(
     query: str,
-    top_k: int = 3,
+    top_k: int = 5,
     distance_threshold: float = 0.5,
     filter_source: str | None = None,
 ) -> str:

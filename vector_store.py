@@ -67,7 +67,7 @@ def add_chunks_to_vector_store(chunks: List[Dict[str, Any]]) -> None:
 
 def search_documents(
     query: str, 
-    n_results: int = 3, 
+    n_results: int = 5, 
     filter_source: str | None = None
 ) -> Dict[str, Any]:
     """جستجوی معنایی در ChromaDB با امکان فیلتر روی یک فایل خاص"""

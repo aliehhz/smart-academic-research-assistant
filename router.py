@@ -29,7 +29,7 @@ class RoutedAnswer:
     sources: list[dict[str, Any]]
 
 
-#1. جملات مربوط به پرسش‌های جزئی RAG
+# جملات مربوط به پرسش‌های جزئی RAG
 RAG_EXAMPLES = (
     "روش آزمایش این مقاله چه بوده است؟",
     "روش آزمایش مقاله 2 چه بوده است؟",
@@ -127,7 +127,25 @@ def _intent_model_and_vectors():
 def detect_semantic_intent(query: str) -> Intent:
     """
     Compare the question with examples of ALL THREE intents.
-    """
+    """    
+     # ۱. نرمال‌سازی متنی یک‌بار در ابتدای تابع
+    normalized_query = _normalize_query(query).lower()
+
+    # ۲. کلمات کلیدی که نشان‌دهنده بخش‌های داخلی مقاله هستند (قطعاً RAG)
+    section_terms = ["مقدمه", "نتیجه", "متدولوژی", "روش تحقیق", "آزمایش", "جدول", "نمودار", "بخش", "پاراگراف"]
+    if any(term in normalized_query for term in section_terms):
+        return "RAG"
+
+    # ۳. عبارات خلاصه کل یک مقاله یا مقالات (قطعاً SUMMARY)
+    summary_terms = ["خلاصه", "چکیده", "سامری", "دید کلی"]
+    if any(term in normalized_query for term in summary_terms):
+        return "SUMMARY"
+
+    # ۴. کلمات مربوط به آمار و فهرست مقالات (قطعاً OVERVIEW)
+    overview_terms = ["چند تا مقاله", "لیست مقالات", "فهرست مقالات", "چه مقالاتی"]
+    if any(term in normalized_query for term in overview_terms):
+        return "OVERVIEW"
+    
     model, example_vectors = _intent_model_and_vectors()
 
     query_vector = model.encode(
@@ -136,6 +154,7 @@ def detect_semantic_intent(query: str) -> Intent:
         normalize_embeddings=True,
         show_progress_bar=False,
     )[0]
+
 
     similarities = example_vectors @ query_vector
 
@@ -259,20 +278,41 @@ def route_query(
             sources=sources
         )
 
-    elif intent == "RAG":
-        # فراخوانی پایپ‌لاین بازیابی و پاسخ با فیلتر منبع
-        answer_text = generate_rag_response_with_sources(
-            query=query,
-        top_k=top_k,
-        distance_threshold=distance_threshold,
-        filter_source=filter_source,
-    )[0]
-        sources = [filter_source] if filter_source else []
-        return RoutedAnswer(
-            text=answer_text,
-            intent="RAG",
-            sources=sources
-        )
+    if intent == "RAG":
+           target_paper = resolve_paper_from_query(query)
+           filter_file = target_paper.get("filename") if target_paper else None
+
+           retrieval_query = query
+           q_norm = _normalize_query(query).lower()
+
+            # ۱. بخش مقدمه و زمینه پژوهش (فارسی و انگلیسی)
+           intro_keywords = ["مقدمه", "پیشینه", "زمینه تحقیق", "introduction", "background", "motivation"]
+           if any(term in q_norm for term in intro_keywords):
+               retrieval_query += " Introduction background motivation problem formulation"
+
+            # ۲. بخش نتیجه‌گیری و جمع‌بندی (فارسی و انگلیسی)
+           conclusion_keywords = ["نتیجه", "نتیجه‌گیری", "جمع‌بندی", "conclusion", "concluding remarks", "conclusions"]
+           if any(term in q_norm for term in conclusion_keywords):
+                retrieval_query += " Conclusion concluding remarks discussion summary findings"
+
+            # ۳. بخش روش‌شناسی / معماری مدل (فارسی و انگلیسی)
+            # فقط در صورتی اضافه شود که سوال دقیقاً به معماری یا بخش متدولوژی مقاله اشاره داشته باشد:
+           method_keywords = ["متدولوژی", "روش تحقیق", "روش پیشنهادی", "معماری مدل", "methodology", "proposed method", "framework"]
+           if any(term in q_norm for term in method_keywords):
+               retrieval_query += " Methodology proposed framework system architecture approach formulation"
+
+            # ارسال به RAG با حداقل ۵ چانک
+           routed_res = generate_rag_response_with_sources(
+                query=retrieval_query,
+                top_k=max(top_k, 5),
+                distance_threshold=distance_threshold,
+                filter_source=filter_file,
+            )
+           return RoutedAnswer(
+                text=routed_res[0],
+                intent="RAG",
+                sources=routed_res[1]
+            )
 
     else:
         return RoutedAnswer(
