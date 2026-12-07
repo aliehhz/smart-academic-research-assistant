@@ -5,7 +5,7 @@ import argparse
 import os
 import sys
 from print_format import format_farsi
-from router import RoutedAnswer, route_query_with_details
+from router import RoutedAnswer, route_query
 from summarizer import summarize_document
 
 
@@ -40,9 +40,8 @@ def answer_query_with_details(
     top_k: int = 3,
 ) -> RoutedAnswer:
     """Route a query and keep the detected intent and any RAG citations."""
-    return route_query_with_details(
+    return route_query(
         query=query,
-        summarize=summarize_document,
         distance_threshold=distance_threshold,
         top_k=top_k,
     )
