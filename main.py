@@ -5,7 +5,7 @@ import argparse
 import os
 import sys
 from print_format import format_farsi
-from router import route_query
+from router import RoutedAnswer, route_query_with_details
 from summarizer import summarize_document
 
 
@@ -33,14 +33,28 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def answer_query(query: str, *, distance_threshold: float = 1.8, top_k: int = 3) -> str:
-    """Route a user query to document summarization, overview, or RAG answering."""
-    return route_query(
+def answer_query_with_details(
+    query: str,
+    *,
+    distance_threshold: float = 1.8,
+    top_k: int = 3,
+) -> RoutedAnswer:
+    """Route a query and keep the detected intent and any RAG citations."""
+    return route_query_with_details(
         query=query,
         summarize=summarize_document,
         distance_threshold=distance_threshold,
         top_k=top_k,
     )
+
+
+def answer_query(query: str, *, distance_threshold: float = 1.8, top_k: int = 3) -> str:
+    """Route a user query to document summarization, overview, or RAG answering."""
+    return answer_query_with_details(
+        query,
+        distance_threshold=distance_threshold,
+        top_k=top_k,
+    ).text
 
 
 def main(argv: list[str] | None = None) -> int:

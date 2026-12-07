@@ -32,21 +32,39 @@ def retrieve_chunks(query: str, top_k: int = 10) -> List[Dict[str, Any]]:
             "text": text,
             "page": meta.get("page_number") if meta else "؟",
             "source": meta.get("source") if meta else "نامشخص",
+            "paper_title": meta.get("paper_title") if meta else None,
             "distance": dist
         })
     return chunks
 
 
 
-def generate_rag_response(
+def _sources_from_chunks(chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Citation fields taken from the chunks actually sent to the model."""
+    sources: List[Dict[str, Any]] = []
+    for index, chunk in enumerate(chunks, start=1):
+        source: Dict[str, Any] = {
+            "reference": f"[{index}]",
+            "source": chunk.get("source"),
+            "page": chunk.get("page"),
+            "distance": chunk.get("distance"),
+        }
+        if chunk.get("paper_title") is not None:
+            source["paper_title"] = chunk.get("paper_title")
+        sources.append(source)
+    return sources
+
+
+def generate_rag_response_with_sources(
     query: str,
     top_k: int = 3,
     distance_threshold: float = 0.8,
-) -> str:
+) -> tuple[str, List[Dict[str, Any]]]:
+    """Return the RAG answer and the evidence citations used to produce it."""
     chunks = retrieve_chunks(query, top_k=top_k)
 
     if not chunks:
-        return "هیچ داده‌ای در دیتابیس یافت نشد. آیا فایلی را قبلاً آپلود کرده‌اید؟"
+        return "هیچ داده‌ای در دیتابیس یافت نشد. آیا فایلی را قبلاً آپلود کرده‌اید؟", []
 
     valid_chunks = [
         c for c in chunks
@@ -66,10 +84,11 @@ def generate_rag_response(
 
     if not valid_chunks:
         best = min((c["distance"] for c in chunks if "distance" in c), default=None)
-        return (
+        message = (
             "نتیجه‌ی دقیقی یافت نشد."
             + (f" (بهترین فاصله: {best:.4f}، آستانه: {distance_threshold})" if best is not None else "")
         )
+        return message, []
 
     evidence = [
         {
@@ -80,6 +99,7 @@ def generate_rag_response(
         }
         for i, c in enumerate(valid_chunks, start=1)
     ]
+    sources = _sources_from_chunks(valid_chunks)
 
     prompt = (
         "You answer questions about a research document in the user's "
@@ -104,7 +124,20 @@ def generate_rag_response(
     print("📦 PROMPT SENT TO GEMINI:")
     print(prompt)
     print("="*50 + "\n")
-    return get_gemini_response(prompt)
+    return get_gemini_response(prompt), sources
+
+
+def generate_rag_response(
+    query: str,
+    top_k: int = 3,
+    distance_threshold: float = 0.8,
+) -> str:
+    text, _sources = generate_rag_response_with_sources(
+        query,
+        top_k=top_k,
+        distance_threshold=distance_threshold,
+    )
+    return text
 
 
 if __name__ == "__main__":

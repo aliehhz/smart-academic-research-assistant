@@ -4,17 +4,27 @@ import json
 import logging
 import math
 import unicodedata
+from dataclasses import dataclass
 from functools import lru_cache
-from typing import Callable, Literal
+from typing import Any, Callable, Literal
 from config import EMBEDDING_MODEL_NAME
 from ingest import load_indexed_papers_registry
 from llm_service import get_gemini_response
-from rag_chain import generate_rag_response
+from rag_chain import generate_rag_response_with_sources
 
 # ۱. اضافه شدن OVERVIEW به انواع Intent
 Intent = Literal["SUMMARY", "RAG", "OVERVIEW", "AMBIGUOUS"]
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class RoutedAnswer:
+    """Text returned to the user, plus intent and citations when known."""
+
+    text: str
+    intent: str | None
+    sources: list[dict[str, Any]]
 
 # جملات مربوط به خلاصه کل یک سند
 SUMMARY_EXAMPLES = (
@@ -194,16 +204,41 @@ def route_query(
     distance_threshold: float,
     top_k: int = 3,
 ) -> str:
+    """Route a query and return only the answer text."""
+    return route_query_with_details(
+        query,
+        summarize=summarize,
+        distance_threshold=distance_threshold,
+        top_k=top_k,
+    ).text
+
+
+def route_query_with_details(
+    query: str,
+    *,
+    summarize: Callable[[], str],
+    distance_threshold: float,
+    top_k: int = 3,
+) -> RoutedAnswer:
     """
     Route by semantic intent → optional Gemini fallback → execute matching path.
+
+    ``intent`` is set only after classification finishes. ``sources`` is filled
+    only for a RAG answer, from the chunks that were actually sent as evidence.
     """
     if not isinstance(query, str) or not query.strip():
-        return "لطفاً پرسش خود را وارد کنید."
+        return RoutedAnswer(
+            text="لطفاً پرسش خود را وارد کنید.",
+            intent=None,
+            sources=[],
+        )
 
     if top_k < 1 or not math.isfinite(distance_threshold):
         raise ValueError("top_k and distance_threshold must be valid numbers.")
 
     normalized_query = _normalize_query(query)
+    intent: str | None = None
+    classified_intent: str | None = None
 
     try:
         # ۱) تشخیص نیت محلی
@@ -216,26 +251,36 @@ def route_query(
         # ۲) فال‌بک به جمینای در صورت مبهم بودن
         if intent == "AMBIGUOUS":
             intent = _classify_with_gemini(normalized_query)
+        classified_intent = intent
 
         # ۳) اجرای مسیر متناسب
         if intent == "OVERVIEW":
-            return get_papers_overview()
+            return RoutedAnswer(
+                text=get_papers_overview(),
+                intent=intent,
+                sources=[],
+            )
 
         if intent == "SUMMARY":
-            return summarize()
+            return RoutedAnswer(text=summarize(), intent=intent, sources=[])
 
         if intent == "RAG":
-            return generate_rag_response(
+            text, sources = generate_rag_response_with_sources(
                 query=query,
                 top_k=top_k,
                 distance_threshold=distance_threshold,
             )
+            return RoutedAnswer(text=text, intent=intent, sources=sources)
 
-        return (
-            "لطفاً مشخص کنید خلاصه کل سند، آمار و عناوین مقالات، "
-            "یا پاسخ یک پرسش مشخص را می‌خواهید."
+        return RoutedAnswer(
+            text=(
+                "لطفاً مشخص کنید خلاصه کل سند، آمار و عناوین مقالات، "
+                "یا پاسخ یک پرسش مشخص را می‌خواهید."
+            ),
+            intent=intent,
+            sources=[],
         )
 
     except Exception:
         logger.exception("Query routing failed.")
-        return ERROR_MESSAGE
+        return RoutedAnswer(text=ERROR_MESSAGE, intent=classified_intent, sources=[])
