@@ -7,73 +7,109 @@ from typing import Any
 
 from config import PROCESSED_DIR
 from llm_service import get_gemini_response
+from document_resolver import resolve_paper_from_query
+from ingest import load_indexed_papers_registry
 
 logger = logging.getLogger(__name__)
 _ERROR = "متأسفانه در خلاصه‌سازی سند خطایی رخ داد."
 
 
-def _load_document() -> dict[str, Any]:
-    """Load the most recently processed JSON document generated from PDF."""
+def _load_single_document(target_filename: str) -> tuple[dict[str, Any], str]:
+    """لود کردن یک فایل پردازش‌شده مشخص"""
+    files = list(PROCESSED_DIR.glob("*.json"))
+    stem = Path(target_filename).stem
+
+    for f in files:
+        if f.stem == stem or f.name == target_filename:
+            with f.open("r", encoding="utf-8") as source:
+                return json.load(source), f.name
+
+    raise FileNotFoundError(f"فایل پردازش‌شده متناظر با {target_filename} یافت نشد.")
+
+
+def _summarize_text_with_gemini(title: str, full_text: str, is_batch: bool = False) -> str:
+    """ارسال متن به جمینای برای تولید خلاصه استاندارد"""
+    # در حالت خلاصه چند مقاله همزمان، طول متن و پرامپت را جمع‌وجورتر نگه می‌داریم
+    text_slice = full_text[:8000] if is_batch else full_text[:16000]
+
+    prompt = f"""شما یک دستیار پژوهشی دانشگاهی هستید.
+لطفاً یک خلاصه دقیق، ساختاریافته و آکادمیک به زبان فارسی از مقاله زیر ارائه دهید:
+
+عنوان مقاله: {title}
+
+متن مقاله:
+{text_slice}
+
+ساختار پاسخ:
+- هدف و مسئله اصلی پژوهش
+- متدولوژی و نوآوری پیشنهادی
+- دستاوردها و نتایج کلیدی
+"""
+    response = get_gemini_response(prompt)
+    if isinstance(response, str) and response.strip():
+        return response.strip()
+    return "خطا در دریافت خلاصه از سرویس مدل زبانی."
+
+
+def summarize_document(query: str = "") -> str:
+    """
+    خلاصه‌سازی سند:
+    - اگر مقاله مشخصی در پرسش ذکر شده باشد -> خلاصه تفصیلی همان مقاله.
+    - اگر هیچ مقاله‌ای مشخص نشده باشد -> خلاصه تفکیک‌شده تک‌تک مقالات به ترتیب ایندکس.
+    """
     if not PROCESSED_DIR.is_dir():
-        raise FileNotFoundError(f"پوشه داده‌های پردازش‌شده یافت نشد: {PROCESSED_DIR}")
+        return f"پوشه داده‌های پردازش‌شده یافت نشد: {PROCESSED_DIR}"
 
-    files = sorted(PROCESSED_DIR.glob("*.json"), key=lambda path: (path.stat().st_mtime, path.name))
-    if not files:
-        raise FileNotFoundError(f"هیچ فایل JSON پردازش‌شده‌ای در {PROCESSED_DIR} وجود ندارد.")
+    registry = load_indexed_papers_registry()
+    papers = registry if isinstance(registry, list) else (registry.get("papers", []) if registry else [])
 
-    target_file = files[-1]
-    with target_file.open("r", encoding="utf-8") as source:
-        document = json.load(source)
+    # ۱. بررسی اینکه آیا کاربر مقاله خاصی را خواسته است؟
+    target_paper = resolve_paper_from_query(query) if query else None
 
-    if not isinstance(document, dict) or "full_text" not in document:
-        raise ValueError(f"فایل {target_file.name} فاقد کلید full_text معتبر است.")
+    # حالت اول: کاربر مقاله خاصی را مشخص کرده است
+    if target_paper:
+        filename = target_paper.get("filename", "")
+        title = target_paper.get("title", filename)
+        try:
+            doc_data, _ = _load_single_document(filename)
+            summary = _summarize_text_with_gemini(title, doc_data.get("full_text", ""))
+            return f"### خلاصه مقاله: {title}\n(فایل: `{filename}`)\n\n{summary}"
+        except Exception as e:
+            logger.exception("خطا در خلاصه‌سازی تک‌مقاله: %s", e)
+            return f"خطا در خلاصه‌سازی مقاله {title}: {e}"
 
-    full_text = document["full_text"].strip()
-    if not full_text:
-        raise ValueError(f"متن سند در {target_file.name} خالی است.")
+    # حالت دوم: تارگت مشخص نیست -> ارائه خلاصه تمامی مقالات موجود با تفکیک ایندکس و عنوان
+    if not papers:
+        # اگر رجیستری خالی بود، بر اساس فایل‌های موجود در PROCESSED_DIR عمل می‌کنیم
+        json_files = sorted(PROCESSED_DIR.glob("*.json"))
+        papers = [{"filename": f.name, "title": f.stem} for f in json_files]
 
-    return document
+    if not papers:
+        return "هیچ مقاله‌ای در سیستم برای خلاصه‌سازی یافت نشد."
 
+    all_summaries = []
 
-def _fallback_summary(text: str, limit: int = 1500) -> str:
-    """Return a readable local excerpt if Gemini is unavailable."""
-    excerpt = " ".join(text.split())[:limit].strip()
-    if len(" ".join(text.split())) > limit:
-        excerpt = excerpt.rsplit(" ", 1)[0].rstrip(".,;:") + "…"
-    return (
-        "سرویس هوش مصنوعی در دسترس نبود. بخش آغازین سند جهت مطالعه:\n\n"
-        + excerpt
-    )
+    for idx, paper in enumerate(papers, 1):
+        filename = paper.get("filename", "")
+        title = paper.get("title", filename)
 
+        try:
+            doc_data, _ = _load_single_document(filename)
+            paper_summary = _summarize_text_with_gemini(title, doc_data.get("full_text", ""), is_batch=True)
 
-def summarize_document() -> str:
-    """Summarize the full processed document without depending on a query."""
-    try:
-        document = _load_document()
-        file_name = document.get("metadata", {}).get("file_name", "سند")
+            section_text = (
+                f"### [ایندکس {idx}] {title}\n"
+                f"**نام فایل:** `{filename}`\n\n"
+                f"{paper_summary}"
+            )
+            all_summaries.append(section_text)
 
-        prompt = (
-            "You are an expert academic research assistant.\n"
-            "Provide a comprehensive, high-level summary of the entire research paper provided below in Persian.\n"
-            "Structure your summary with clear sections:\n"
-            "1. هدف اصلی و مسئله پژوهش (Main Problem & Objective)\n"
-            "2. نوآوری‌ها و متدولوژی پیشنهادی (Key Innovations & Proposed Method)\n"
-            "3. یافته‌ها، نتایج و دستاوردهای کلیدی (Main Findings & Experimental Results)\n"
-            "4. نتیجه‌گیری کلی (Overall Conclusion)\n\n"
-            "Keep the tone objective, technical, and academic. Do not hallucinate facts outside this text.\n\n"
-            f"Document Title/File: {file_name}\n"
-            f"Full Text:\n{document['full_text']}"
-        )
-    except Exception as e:
-        logger.exception("خطا در بارگذاری فایل جهت خلاصه‌سازی: %s", e)
-        return _ERROR
+        except Exception as err:
+            logger.warning("خطا در پردازش خلاصه مقاله ایندکس %d (%s): %s", idx, filename, err)
+            all_summaries.append(
+                f"### [ایندکس {idx}] {title}\n"
+                f"متأسفانه متن این مقاله برای خلاصه‌سازی بارگذاری نشد."
+            )
 
-    try:
-        response = get_gemini_response(prompt)
-        if isinstance(response, str) and response.strip():
-            return response.strip()
-    except Exception as e:
-        logger.warning("ارتباط با سرویس هوش مصنوعی برقرار نشد، استفاده از فال‌بک: %s", e)
-
-    return _fallback_summary(document["full_text"])
-
+    # اتصال خلاصه‌ها با دو خط فاصله واضح
+    return "\n\n---\n\n".join(all_summaries)

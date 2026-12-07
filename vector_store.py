@@ -65,15 +65,20 @@ def add_chunks_to_vector_store(chunks: List[Dict[str, Any]]) -> None:
 
     print(f"✅ تعداد {len(chunks)} چانک با موفقیت روی سیستم در پوشه {CHROMA_DB_DIR.name} ذخیره شد.")
 
-def search_documents(query: str, n_results: int = 3) -> Dict[str, Any]:
-    """
-    جستجوی معنایی در ChromaDB بر اساس متن سوال کاربر
-    """
+def search_documents(
+    query: str, 
+    n_results: int = 3, 
+    filter_source: str | None = None
+) -> Dict[str, Any]:
+    """جستجوی معنایی در ChromaDB با امکان فیلتر روی یک فایل خاص"""
     collection = get_chroma_collection()
     
-    results = collection.query(
+    where_filter = {"source": filter_source} if filter_source else None
+
+    return collection.query(
         query_texts=[query],
-        n_results=n_results
+        n_results=n_results,
+        where=where_filter
     )
-    return results
+
 

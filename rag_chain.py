@@ -10,9 +10,12 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-def retrieve_chunks(query: str, top_k: int = 10) -> List[Dict[str, Any]]:
-    """این تابع خروجی خام کروما را به لیست تمیز تبدیل می‌کند"""
-    results = search_documents(query, n_results=top_k)
+def retrieve_chunks(
+    query: str, 
+    top_k: int = 10, 
+    filter_source: str | None = None
+) -> List[Dict[str, Any]]:
+    results = search_documents(query, n_results=top_k, filter_source=filter_source)
 
     if not results.get("documents") or not results["documents"][0]:
         return []
@@ -55,13 +58,15 @@ def _sources_from_chunks(chunks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     return sources
 
 
-def generate_rag_response_with_sources(
+def generate_rag_response(
     query: str,
     top_k: int = 3,
-    distance_threshold: float = 0.8,
-) -> tuple[str, List[Dict[str, Any]]]:
-    """Return the RAG answer and the evidence citations used to produce it."""
-    chunks = retrieve_chunks(query, top_k=top_k)
+    distance_threshold: float = 0.5,
+    filter_source: str | None = None,
+) -> str:
+    chunks = retrieve_chunks(query=query, top_k=top_k, filter_source=filter_source)
+    # بقیه لاجیک پردازش پرامپت و جمینای
+
 
     if not chunks:
         return "هیچ داده‌ای در دیتابیس یافت نشد. آیا فایلی را قبلاً آپلود کرده‌اید؟", []
@@ -126,19 +131,14 @@ def generate_rag_response_with_sources(
     print("="*50 + "\n")
     return get_gemini_response(prompt), sources
 
-
-def generate_rag_response(
+def generate_rag_response_with_sources(
     query: str,
     top_k: int = 3,
-    distance_threshold: float = 0.8,
-) -> str:
-    text, _sources = generate_rag_response_with_sources(
-        query,
-        top_k=top_k,
-        distance_threshold=distance_threshold,
-    )
-    return text
-
+    distance_threshold: float = 0.5,
+    filter_source: str | None = None,
+) -> tuple[str, List[Dict[str, Any]]]:
+    text, sources = generate_rag_response(query=query, top_k=top_k, distance_threshold=distance_threshold, filter_source=filter_source)
+    return text, sources
 
 if __name__ == "__main__":
     # اجرای تست

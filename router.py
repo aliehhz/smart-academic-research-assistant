@@ -11,6 +11,8 @@ from config import EMBEDDING_MODEL_NAME
 from ingest import load_indexed_papers_registry
 from llm_service import get_gemini_response
 from rag_chain import generate_rag_response_with_sources
+from document_resolver import resolve_paper_from_query
+from summarizer import summarize_document
 
 # ۱. اضافه شدن OVERVIEW به انواع Intent
 Intent = Literal["SUMMARY", "RAG", "OVERVIEW", "AMBIGUOUS"]
@@ -85,6 +87,8 @@ def _normalize_query(query: str) -> str:
     return " ".join(query.split())
 
 
+
+
 @lru_cache(maxsize=1)
 def _intent_model_and_vectors():
     """Load the local model and encode example questions once per process."""
@@ -152,6 +156,7 @@ def detect_semantic_intent(query: str) -> Intent:
     return best_intent  # type: ignore[return-value]
 
 
+
 def _classify_with_gemini(query: str) -> Intent:
     """Use Gemini ONLY if local intent classification is uncertain/unavailable."""
     prompt = (
@@ -200,87 +205,61 @@ def get_papers_overview() -> str:
 def route_query(
     query: str,
     *,
-    summarize: Callable[[], str],
-    distance_threshold: float,
-    top_k: int = 3,
-) -> str:
-    """Route a query and return only the answer text."""
-    return route_query_with_details(
-        query,
-        summarize=summarize,
-        distance_threshold=distance_threshold,
-        top_k=top_k,
-    ).text
-
-
-def route_query_with_details(
-    query: str,
-    *,
-    summarize: Callable[[], str],
-    distance_threshold: float,
+    distance_threshold: float = 0.5,
     top_k: int = 3,
 ) -> RoutedAnswer:
     """
-    Route by semantic intent → optional Gemini fallback → execute matching path.
-
-    ``intent`` is set only after classification finishes. ``sources`` is filled
-    only for a RAG answer, from the chunks that were actually sent as evidence.
+    ۱. تشخیص اینتنت کاربر (OVERVIEW / SUMMARY / RAG)
+    ۲. تشخیص مقاله هدف (در صورت وجود ارجاع)
+    ۳. فراخوانی تابع واقعی مربوطه و بازگرداندن RoutedAnswer
     """
-    if not isinstance(query, str) or not query.strip():
-        return RoutedAnswer(
-            text="لطفاً پرسش خود را وارد کنید.",
-            intent=None,
-            sources=[],
-        )
-
-    if top_k < 1 or not math.isfinite(distance_threshold):
-        raise ValueError("top_k and distance_threshold must be valid numbers.")
-
     normalized_query = _normalize_query(query)
-    intent: str | None = None
-    classified_intent: str | None = None
 
-    try:
-        # ۱) تشخیص نیت محلی
-        try:
-            intent = detect_semantic_intent(normalized_query)
-        except Exception:
-            logger.exception("Local semantic intent routing failed.")
-            intent = "AMBIGUOUS"
+    # مرحله ۱: تشخیص معنایی اینتنت
+    intent = detect_semantic_intent(normalized_query)
+    if intent == "AMBIGUOUS":
+        intent = _classify_with_gemini(normalized_query)
 
-        # ۲) فال‌بک به جمینای در صورت مبهم بودن
-        if intent == "AMBIGUOUS":
-            intent = _classify_with_gemini(normalized_query)
-        classified_intent = intent
+    # مرحله ۲: استخراج مقاله مد نظر (ایندکس یا عنوان)
+    target_paper = resolve_paper_from_query(query)
+    filter_source = target_paper["filename"] if target_paper else None
 
-        # ۳) اجرای مسیر متناسب
-        if intent == "OVERVIEW":
-            return RoutedAnswer(
-                text=get_papers_overview(),
-                intent=intent,
-                sources=[],
-            )
-
-        if intent == "SUMMARY":
-            return RoutedAnswer(text=summarize(), intent=intent, sources=[])
-
-        if intent == "RAG":
-            text, sources = generate_rag_response_with_sources(
-                query=query,
-                top_k=top_k,
-                distance_threshold=distance_threshold,
-            )
-            return RoutedAnswer(text=text, intent=intent, sources=sources)
-
+    # مرحله ۳: هدایت به تابع مربوطه
+    if intent == "OVERVIEW":
+        answer_text = get_papers_overview()
         return RoutedAnswer(
-            text=(
-                "لطفاً مشخص کنید خلاصه کل سند، آمار و عناوین مقالات، "
-                "یا پاسخ یک پرسش مشخص را می‌خواهید."
-            ),
-            intent=intent,
-            sources=[],
+            text=answer_text,
+            intent="OVERVIEW",
+            sources=[]
         )
 
-    except Exception:
-        logger.exception("Query routing failed.")
-        return RoutedAnswer(text=ERROR_MESSAGE, intent=classified_intent, sources=[])
+    elif intent == "SUMMARY":
+        answer_text = summarize_document(query=query)
+        sources = [filter_source] if filter_source else ["all_indexed_papers"]
+        return RoutedAnswer(
+            text=answer_text,
+            intent="SUMMARY",
+            sources=sources
+        )
+
+    elif intent == "RAG":
+        # فراخوانی پایپ‌لاین بازیابی و پاسخ با فیلتر منبع
+        answer_text = generate_rag_response_with_sources(
+            query=query,
+        top_k=top_k,
+        distance_threshold=distance_threshold,
+        filter_source=filter_source,
+    )[0]
+        sources = [filter_source] if filter_source else []
+        return RoutedAnswer(
+            text=answer_text,
+            intent="RAG",
+            sources=sources
+        )
+
+    else:
+        return RoutedAnswer(
+            text="متوجه درخواست شما نشدم. لطفاً مشخص کنید خلاصه مقاله، فهرست مقالات، یا پاسخ به سؤال مشخصی را می‌خواهید.",
+            intent="AMBIGUOUS",
+            sources=[]
+        )
