@@ -72,7 +72,10 @@ def summarize_document(query: str = "") -> str:
         title = target_paper.get("title", filename)
         try:
             doc_data, _ = _load_single_document(filename)
+            full_text = doc_data.get("full_text", "")
+            print(f"DEBUG: filename={filename} | payload length={len(full_text)}")
             summary = _summarize_text_with_gemini(title, doc_data.get("full_text", ""))
+ 
             return f"### خلاصه مقاله: {title}\n(فایل: `{filename}`)\n\n{summary}"
         except Exception as e:
             logger.exception("خطا در خلاصه‌سازی تک‌مقاله: %s", e)

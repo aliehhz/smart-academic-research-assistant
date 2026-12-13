@@ -68,6 +68,10 @@ SUMMARY_EXAMPLES = (
     "Summarize the entire paper.",
     "Give me an overall summary of this document.",
     "What is this paper about as a whole?",
+    "summarize [the] {n-th} paper",
+    "summary of [the] {n-th} paper",
+    "what is paper {n} about",
+    "give me a summary of paper {n}"
 )
 
 

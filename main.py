@@ -36,7 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
 def answer_query_with_details(
     query: str,
     *,
-    distance_threshold: float = 1.8,
+    distance_threshold: float = 1.0,
     top_k: int = 3,
 ) -> RoutedAnswer:
     """Route a query and keep the detected intent and any RAG citations."""
