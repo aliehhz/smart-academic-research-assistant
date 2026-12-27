@@ -1,7 +1,6 @@
-
+from __future__ import annotations
 import re
 from typing import Optional, Dict, Any
-from __future__ import annotations
 from ingest import load_indexed_papers_registry
 
 # نگاشت اعداد ترتیبی و حروفی (فارسی و انگلیسی)
